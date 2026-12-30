@@ -1,0 +1,15 @@
+node_modules/
+.next/
+out/
+coverage/
+.env*
+.vercel/
+.DS_Store
+*.tsbuildinfo
+graphify-out*/
+.agents/
+.claude/
+.opencode/
+.superpowers/
+*.pem
+npm-debug.log*

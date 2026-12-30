@@ -1,0 +1,44 @@
+{
+  "name": "blinkapp",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "vitest run",
+    "lint": "eslint"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.5.1",
+    "dexie": "^4.4.6",
+    "dexie-react-hooks": "^4.4.0",
+    "lucide-react": "^1.45.0",
+    "next": "16.5.3",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.5.3",
+    "fake-indexeddb": "^6.2.5",
+    "tailwindcss": "^4",
+    "typescript": "^5",
+    "vitest": "^3.2.7"
+  },
+  "description": "Local-first personal finance tracker. Data stays on your device.",
+  "keywords": [
+    "local-first",
+    "personal-finance",
+    "privacy",
+    "pwa",
+    "nextjs",
+    "dexie"
+  ],
+  "author": "Liam0376",
+  "license": "MIT"
+}
