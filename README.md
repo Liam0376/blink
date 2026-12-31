@@ -6,7 +6,7 @@ Wallets, budgets, charts, installments, recurring payments, debts, and savings g
 
 ![Blink dashboard with synthetic demo data](docs/screenshots/dashboard.png)
 
-**Status:** local-only release. Cross-device sync is not implemented. Encrypted backups are local files, not cloud storage. There is no live demo URL in this release. Blink has not had an independent security audit.
+**Status:** local-only release. Live demo: [blinkdemo.vercel.app](https://blinkdemo.vercel.app). Cross-device sync is not implemented. Encrypted backups are local files, not cloud storage. Blink has not had an independent security audit. It is a free side project, so keep your own backups.
 
 ## Why local only
 
@@ -66,7 +66,7 @@ The suite covers 30 test files, including `lib/local-only.test.ts`, which assert
 
 No environment variables, database, or external account are needed. There is no server API; the app is a client-rendered Next.js shell backed by IndexedDB and localStorage.
 
-Deploy to a Next.js/Node host over HTTPS (Vercel or similar), or run locally on `localhost`. Plain HTTP LAN origins do not expose `crypto.randomUUID`, `crypto.subtle`, or service workers; use HTTPS for LAN or phone testing. Running on a public host is supported but not live yet; there is no demo URL in this release.
+Deploy to a Next.js/Node host over HTTPS (Vercel or similar), or run locally on `localhost`. Plain HTTP LAN origins do not expose `crypto.randomUUID`, `crypto.subtle`, or service workers; use HTTPS for LAN or phone testing. Running on a public host is supported; the public demo runs at [blinkdemo.vercel.app](https://blinkdemo.vercel.app).
 
 ## Privacy and data handling
 
