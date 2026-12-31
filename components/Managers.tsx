@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import NextImage from "next/image";
 import { Plus, Trash2, Archive, Pencil, ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
 import { db, moveWalletOrder, type Budget, type Category, type Currency, type Debt, type GoalContribution, type Installment, type Recurring, type SavingsGoal, type Transaction, type Wallet } from "@/lib/db";
 import { CURRENCIES, MAX_CASHBACK_PCT, MAX_ROI_PCT, currencyOptionsFor, daysSince, exportJSON, fmtMoney, importJSON, parseBackup, parsePercentInput, parseTransactionsCSV, prettyDay, roundCents, sanitizeAmountInput, transactionsToCSV } from "@/lib/format";
@@ -11,6 +12,7 @@ import { assignColor } from "@/lib/palette";
 import { dateInputFromIso, parseDateInput } from "@/lib/stats";
 import { newId, stableId } from "@/lib/sync/ids";
 import { CategoryIcon } from "@/components/Icons";
+import ReceiptViewer from "@/components/ReceiptViewer";
 import { cardStatementPayment } from "@/lib/card-payoff";
 import { addGoalContribution, createSavingsGoal, deleteGoalContribution, deleteSavingsGoal, goalProgress, updateSavingsGoal, validateContributionInput, validateSavingsGoalInput } from "@/lib/goals";
 import { createInstallment, formatDateOnly, installmentCard, installmentSchedule, parseDateOnly, summarizeInstallments, updateInstallment, validateInstallmentInput } from "@/lib/installments";
@@ -85,6 +87,7 @@ export const TransactionList = memo(function TransactionList({
   onEdit?: (tx: { id?: string; type: string; amount: number; currency: Currency; walletId: string; toWalletId?: string; categoryId?: string; note?: string; date: string; image?: string; cashbackEarned?: number; createdAt: string }) => void;
 }) {
   const [error, setError] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<{ src: string; label: string } | null>(null);
   // One clock read for the whole list. Calling Date.now() per row is impure
   // during render, and rows disagreeing about "now" would be worse.
   const [nowMs] = useState(() => Date.now());
@@ -112,6 +115,7 @@ export const TransactionList = memo(function TransactionList({
         // Dated ahead of today: it is in the ledger but deliberately kept out
         // of the balance, so say so rather than let it look like a bug.
         const isFuture = new Date(t.date).getTime() > nowMs;
+        const receiptSrc = t.image;
         return (
           <li key={t.id} className="tx-row relative" onClick={() => onEdit?.(t)} style={onEdit ? { cursor: "pointer" } : undefined}>
             {onEdit && (
@@ -138,6 +142,20 @@ export const TransactionList = memo(function TransactionList({
                 {secondaryParts}
               </p>
             </div>
+            {receiptSrc && (
+              <button
+                type="button"
+                className="relative z-10 shrink-0 rounded-xl overflow-hidden press"
+                style={{ width: 44, height: 44, border: "1px solid var(--card-border)", background: "var(--surface)" }}
+                aria-label={`View receipt for ${primaryLabel}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setReceipt({ src: receiptSrc, label: `${primaryLabel} · ${fmtMoney(t.amount, t.currency)}` });
+                }}
+              >
+                <NextImage src={receiptSrc} alt="" width={44} height={44} unoptimized className="w-11 h-11 object-cover" />
+              </button>
+            )}
             <div className="text-right shrink-0 relative z-10">
               <p className="text-[14.5px] font-semibold tabular whitespace-nowrap" style={{ color: t.type === "income" ? "var(--positive)" : "var(--foreground)" }}>
                 {sign}{fmtMoney(t.amount, t.currency)}
@@ -165,6 +183,7 @@ export const TransactionList = memo(function TransactionList({
         );
       })}
     </ul>
+    {receipt && <ReceiptViewer src={receipt.src} label={receipt.label} onClose={() => setReceipt(null)} />}
     </>
   );
 });

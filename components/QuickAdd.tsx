@@ -8,6 +8,7 @@ import type { Category, Currency, TxType, Wallet } from "@/lib/db";
 import { fmtMoney, roundCents, sanitizeAmountInput, toInputDate } from "@/lib/format";
 import { browserKV } from "@/lib/shortcut";
 import { orderActiveWallets, orderVisibleCategories, saveQuickAddTransaction } from "@/lib/quick-add";
+import { MAX_PHOTO_DATA_URL_LENGTH, PHOTO_ERRORS, PHOTO_JPEG_QUALITY, scaledPhotoSize, validatePhotoFile } from "@/lib/photo";
 
 // Custom (user-added) currencies reuse the generic USD-scale chips.
 const QUICK_AMOUNTS: Record<string, number[]> = {
@@ -27,6 +28,27 @@ function lastUsed(key: string): string {
 function lastCatIfVisible(visible: Category[]): string | undefined {
   const last = lastUsed("blink:lastCategory") || undefined;
   return visible.some((c) => c.id === last) ? last : undefined;
+}
+
+class PhotoError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PhotoError";
+  }
+}
+
+function decodePhotoWithImage(file: File): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new PhotoError(PHOTO_ERRORS.unreadable));
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new PhotoError(PHOTO_ERRORS.notImage));
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 export default function QuickAdd({
@@ -82,6 +104,7 @@ export default function QuickAdd({
   const [note, setNote] = useState(initialNote ?? "");
   const [date, setDate] = useState(() => toInputDate(initialDate ?? new Date().toISOString()));
   const [image, setImage] = useState<string | undefined>(editingTx?.image);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   // Sync guard alongside `saving` state: React commits state on re-render,
   // so a same-tick double-tap would read stale `saving === false` twice.
@@ -179,7 +202,7 @@ export default function QuickAdd({
     disabledReason = "Pick a different destination account";
   else if (type === "transfer" && destOptions.length === 0)
     disabledReason = `No other account uses ${currency} — transfers stay in the same currency`;
-  const canSave = disabledReason == null;
+  const canSave = disabledReason == null && !photoBusy;
 
   async function save() {
     if (!canSave || saving || savingRef.current) return;
@@ -216,55 +239,56 @@ export default function QuickAdd({
     }
   }
 
-  function onPhoto(file: File | undefined) {
+  async function onPhoto(file: File | undefined) {
     if (!file) return;
-    if (file.size > 8 * 1024 * 1024) {
-      setSaveError("That photo is too large (max 8 MB). Pick a smaller one.");
+    const fileError = validatePhotoFile(file);
+    if (fileError) {
+      setSaveError(fileError);
       return;
     }
-    const finish = (bmp: { width: number; height: number }, draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void) => {
+    setPhotoBusy(true);
+    let bitmap: ImageBitmap | null = null;
+    try {
+      let source: ImageBitmap | HTMLImageElement | null = null;
+      if (typeof createImageBitmap === "function") {
+        try {
+          // Prefer createImageBitmap with EXIF orientation applied (iOS photos).
+          bitmap = await createImageBitmap(file, { imageOrientation: "from-image" } as ImageBitmapOptions);
+          source = bitmap;
+        } catch {
+          // Corrupt files and formats this browser can't bitmap-decode fall
+          // through to the <img> path, which reports a real error if it fails too.
+        }
+      }
+      if (!source) source = await decodePhotoWithImage(file);
+      const size = scaledPhotoSize(source.width, source.height);
+      if (!size) throw new PhotoError(PHOTO_ERRORS.processFailed);
       const canvas = document.createElement("canvas");
-      const max = 1000;
-      const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
-      canvas.width = Math.round(bmp.width * scale);
-      canvas.height = Math.round(bmp.height * scale);
+      canvas.width = size.width;
+      canvas.height = size.height;
       const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      draw(ctx, canvas.width, canvas.height);
+      if (!ctx) throw new PhotoError(PHOTO_ERRORS.processFailed);
+      ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
       // NOTE: canvas re-encode intentionally drops EXIF (GPS, device, orientation).
       // Never switch to storing the raw file/dataURL — it would leak photo metadata.
-      const url = canvas.toDataURL("image/jpeg", 0.65);
-      if (url.length > 1_400_000) {
-        setSaveError("Still too large even compressed. Try a simpler shot.");
+      let url: string;
+      try {
+        url = canvas.toDataURL("image/jpeg", PHOTO_JPEG_QUALITY);
+      } catch {
+        throw new PhotoError(PHOTO_ERRORS.processFailed);
+      }
+      if (url.length > MAX_PHOTO_DATA_URL_LENGTH) {
+        setSaveError(PHOTO_ERRORS.tooLargeAfterCompression);
         return;
       }
       setSaveError(null);
       setImage(url);
-    };
-    // Prefer createImageBitmap with EXIF orientation applied (iOS photos)
-    if (typeof createImageBitmap === "function") {
-      createImageBitmap(file, { imageOrientation: "from-image" } as ImageBitmapOptions)
-        .then((bmp) => {
-          finish(bmp, (ctx, w, h) => ctx.drawImage(bmp, 0, 0, w, h));
-          bmp.close?.();
-        })
-        .catch(() => legacyPhoto(file, finish));
-    } else {
-      legacyPhoto(file, finish);
+    } catch (err) {
+      setSaveError(err instanceof PhotoError ? err.message : PHOTO_ERRORS.unreadable);
+    } finally {
+      bitmap?.close?.();
+      setPhotoBusy(false);
     }
-  }
-
-  function legacyPhoto(
-    file: File,
-    finish: (bmp: { width: number; height: number }, draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void) => void
-  ) {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => finish(img, (ctx, w, h) => ctx.drawImage(img, 0, 0, w, h));
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
   }
 
   const sign = type === "expense" ? "−" : type === "income" ? "+" : "⇄";
@@ -440,10 +464,24 @@ export default function QuickAdd({
                 className="field-input flex-1 text-sm min-w-0"
                 style={{ background: "var(--surface)" }}
               />
-              <label className="chip-btn px-3 min-h-[44px] cursor-pointer text-sm focus-within:ring-2 focus-within:ring-[var(--accent)]" style={{ border: "1px solid var(--card-border)", background: "var(--card)" }}>
+              <label
+                className="chip-btn px-3 min-h-[44px] cursor-pointer text-sm focus-within:ring-2 focus-within:ring-[var(--accent)]"
+                style={{ border: "1px solid var(--card-border)", background: "var(--card)", opacity: photoBusy ? 0.65 : 1, cursor: photoBusy ? "wait" : "pointer" }}
+              >
                 <Camera size={16} aria-hidden />
-                {image ? "Photo added" : "Photo"}
-                <input type="file" accept="image/*" aria-label="Add receipt photo" className="sr-only" onChange={(e) => onPhoto(e.target.files?.[0])} />
+                {photoBusy ? "Processing…" : image ? "Photo added" : "Photo"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  aria-label="Add receipt photo"
+                  className="sr-only"
+                  disabled={photoBusy}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.currentTarget.value = "";
+                    void onPhoto(file);
+                  }}
+                />
               </label>
             </div>
           </div>
@@ -452,7 +490,7 @@ export default function QuickAdd({
             <div className="flex items-center gap-3 px-3 py-2 rounded-[12px]" style={{ background: "var(--surface)" }}>
               <NextImage src={image} alt="Receipt preview" width={40} height={40} unoptimized className="w-10 h-10 rounded-lg object-cover" />
               <span className="flex-1 text-xs" style={{ color: "var(--muted)" }}>Receipt attached</span>
-              <button type="button" onClick={() => setImage(undefined)} className="text-xs font-medium min-h-[44px] px-2 inline-flex items-center" style={{ color: "var(--danger)" }}>Remove</button>
+              <button type="button" onClick={() => { setImage(undefined); setSaveError(null); }} className="text-xs font-medium min-h-[44px] px-2 inline-flex items-center" style={{ color: "var(--danger)" }}>Remove</button>
             </div>
           )}
         </div>
